@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>CrateScan — Smart Inventory PWA</title>
+  <meta name="theme-color" content="#121212" />
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="logo" class="brand-logo">
+      <div>
+        <h1>CrateScan</h1>
+        <p class="tagline">Scan crates. Auto-count stock. Ditch the clipboard.</p>
+      </div>
+    </div>
+    <button id="installBtn" class="ghost">Install</button>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>Scanner</h2>
+      <div class="scanner-wrap">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="overlay" class="overlay"></canvas>
+        <div class="scanner-controls">
+          <button id="startSessionBtn" class="secondary">Start session</button>
+          <button id="endSessionBtn" class="secondary">End session & Send PDF</button>
+          <button id="startScanBtn">Start scanning</button>
+          <button id="stopScanBtn" class="secondary">Stop</button>
+          <button id="torchBtn" class="secondary">Torch</button>
+          <select id="cameraSelect" class="secondary"></select>
+        </div>
+        <p class="hint">Tip: Use the rear camera. Supports EAN-13, UPC-A/E, Code-128, ITF-14 (case codes), QR and more.</p>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="row">
+        <h2>Inventory</h2>
+        <div class="row-actions">
+          <button id="addProductBtn" class="secondary">Add product</button>
+          <button id="exportCsvBtn" class="secondary">Export CSV</button>
+          <button id="syncSquareBtn" class="secondary">Sync from Square</button>
+          <label class="import-label secondary">
+            Import CSV <input type="file" id="importCsvInput" accept=".csv">
+          </label>
+          <button id="settingsBtn" class="ghost">⚙︎</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="inventoryTable">
+          <thead>
+            <tr>
+              <th>Barcode</th>
+              <th>Name</th>
+              <th>Pack size</th>
+              <th>Qty</th>
+              <th>Reorder at</th>
+              <th>Supplier</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">Scanning a case (GTIN-14 / ITF-14) will add the product by its pack size. Single items add by 1.</p>
+    </section>
+  </main>
+
+  <!-- Product modal -->
+  <dialog id="productDialog">
+    <form method="dialog" class="dialog-form" id="productForm">
+      <h3 id="productDialogTitle">Add product</h3>
+      <label>Barcode
+        <input id="barcodeInput" required placeholder="EAN-13 / UPC / ITF-14">
+      </label>
+      <label>Name
+        <input id="nameInput" required placeholder="e.g., 500ml Cola (24x)">
+      </label>
+      <div class="grid2">
+        <label>Pack size
+          <input id="packSizeInput" type="number" min="1" step="1" value="1" required>
+        </label>
+        <label>Quantity
+          <input id="quantityInput" type="number" min="0" step="1" value="0" required>
+        </label>
+      </div>
+      <div class="grid2">
+        <label>Reorder level
+          <input id="reorderInput" type="number" min="0" step="1" value="0" required>
+        </label>
+        <label>Supplier
+          <input id="supplierInput" placeholder="optional">
+        </label>
+      </div>
+      <menu>
+        <button value="cancel" class="secondary">Cancel</button>
+        <button id="saveProductBtn" value="default">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- Settings modal -->
+  <dialog id="settingsDialog">
+    <form method="dialog" class="dialog-form" id="settingsForm">
+      <h3>Settings</h3>
+
+      <fieldset>
+        <legend>WhatsApp alerts (low stock)</legend>
+        <label>Notify phone (international format)
+          <input id="waPhone" placeholder="+447700900123">
+        </label>
+        <label>Alert method
+          <select id="waMethod">
+            <option value="manual">Manual (opens WhatsApp message)</option>
+            <option value="webhook">Webhook (Cloudflare Worker → WhatsApp Cloud API)</option>
+          </select>
+        </label>
+        <label>Webhook URL (if using webhook)
+          <input id="waWebhookUrl" placeholder="https://your-worker.example.workers.dev/whatsapp">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Multi-user sync (Firebase)</legend>
+        <label>Enable Firestore sync
+          <input id="fbEnabled" type="checkbox">
+        </label>
+        <div class="grid2">
+          <label>Team ID
+            <input id="teamId" placeholder="e.g., corner-store-01">
+          </label>
+          <label>Region (optional)
+            <input id="fbRegion" placeholder="eur3">
+          </label>
+        </div>
+        <div class="grid2">
+          <label>apiKey <input id="fbApiKey"></label>
+          <label>authDomain <input id="fbAuthDomain"></label>
+          <label>projectId <input id="fbProjectId"></label>
+          <label>appId <input id="fbAppId"></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>POS bridge (till integration)</legend>
+        <label>Bridge URL (Cloudflare Worker)
+          <input id="posBridgeUrl" placeholder="https://pos-bridge.yourname.workers.dev">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Square Catalog (names & pack sizes)</legend>
+        <label>Catalog Proxy URL (Worker)
+          <input id="squareCatalogUrl" placeholder="https://square-catalog.yourname.workers.dev/catalog">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Inventory Snapshot (for daily PDFs)</legend>
+        <label>Snapshot URL (Worker)
+          <input id="snapshotUrl" placeholder="https://inventory-snapshot.yourname.workers.dev/snap">
+        </label>
+        <p class="hint">The app will POST the latest inventory to this URL after changes and at session end.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Session PDF</legend>
+        <label>Auto-send PDF to WhatsApp on session end
+          <input id="autoSendPdf" type="checkbox">
+        </label>
+        <label>PDF title (optional)
+          <input id="pdfTitle" placeholder="e.g., Receiving Log — Morning Delivery">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>General</legend>
+        <label>Beep on scan
+          <input id="beepOnScan" type="checkbox" checked>
+        </label>
+        <label>Speak item name
+          <input id="speakOnScan" type="checkbox">
+        </label>
+      </fieldset>
+
+      <menu>
+        <button value="cancel" class="secondary">Close</button>
+        <button id="saveSettingsBtn" value="default">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <audio id="beep" preload="auto">
+    <source src="data:audio/wav;base64,UklGRhQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABYAZGF0YQAAAAA=" type="audio/wav">
+  </audio>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
